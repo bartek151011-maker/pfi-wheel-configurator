@@ -1,4 +1,3 @@
-
 name: Build PFI Wheel Configurator APK
 
 on:
@@ -12,7 +11,10 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
       - name: Pobierz projekt
@@ -24,30 +26,36 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Skonfiguruj Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Sprawdź Android SDK
+        run: |
+          test -d "$ANDROID_HOME/platforms/android-35" || { echo "Brak Android SDK Platform 35"; exit 1; }
+          test -d "$ANDROID_HOME/build-tools/35.0.0" || { echo "Brak Android Build Tools 35.0.0"; exit 1; }
+
       - name: Rozpakuj projekt Android
         run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip
+          mkdir -p android-project
           unzip -q PFI_Wheel_Configurator_Android_CloudBuild.zip -d android-project
-          GRADLEW=$(find android-project -type f -name gradlew | head -n 1)
-          if [ -z "$GRADLEW" ]; then
-            echo "Nie znaleziono pliku gradlew w archiwum."
-            find android-project -maxdepth 4 -type f
+          PROJECT_DIR="$(find android-project -type f -name settings.gradle -print -quit | xargs dirname)"
+          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "Nie znaleziono głównego projektu Android ani app/build.gradle."
+            find android-project -maxdepth 5 -type f | sort
             exit 1
           fi
-          echo "PROJECT_DIR=$(dirname "$GRADLEW")" >> "$GITHUB_ENV"
+          echo "Projekt Android: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Zbuduj APK
-        run: |
-          cd "$PROJECT_DIR"
-          chmod +x ./gradlew
-          ./gradlew assembleDebug
+        run: gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
 
       - name: Udostępnij APK do pobrania
         uses: actions/upload-artifact@v4
         with:
           name: PFI-Wheel-Configurator-APK
-          path: android-project/**/build/outputs/apk/debug/*.apk
+          path: android-project/PFI_Wheel_Configurator_Android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-          
